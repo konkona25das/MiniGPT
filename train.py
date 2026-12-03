@@ -16,7 +16,7 @@ print("Vocabulary size:", vocab_size)
 block_size = 128
 n_embd = 64
 n_head = 4
-n_layer = 2
+n_layer = 4
 
 stoi = {ch: i for i, ch in enumerate(chars)}
 itos = {i: ch for i, ch in enumerate(chars)}
@@ -184,5 +184,3 @@ with torch.no_grad():
 print("\nGenerated text:")
 print(decode(generated[0].tolist()))
 
-print("\nGenerated text:")
-print(decode(generated[0].tolist()))
