@@ -26,7 +26,7 @@ model = GPTLanguageModel()
 model.load_state_dict(checkpoint["model_state_dict"])
 model.eval()
 
-prompt = "Alice was beginning"
+prompt = "Alice"
 
 print("Model parameters:", sum(p.numel() for p in model.parameters()))
 print("Prompt:", prompt if 'prompt' in globals() else "Not set yet")
