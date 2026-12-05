@@ -48,7 +48,7 @@ gpt_model.n_head = n_head
 gpt_model.n_layer = n_layer
 
 max_iters = 10000
-learning_rate = 0.001
+learning_rate = 0.005
 
 # Get random batches
 def get_batch():

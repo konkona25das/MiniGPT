@@ -51,7 +51,7 @@ with torch.no_grad():
     generated = model.generate(
     start,
     max_new_tokens=500,
-    temperature= 1.0,
+    temperature= 0.8,
     top_k=20
 )
 
