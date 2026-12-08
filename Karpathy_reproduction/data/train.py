@@ -44,9 +44,3 @@ print("Data shape:", data.shape)
 print("First 100 encoded characters:")
 print(data[:100])
 
-# Convert the entire dataset into a PyTorch tensor
-data = torch.tensor(encode(text), dtype=torch.long)
-
-print("Data shape:", data.shape)
-print("First 100 encoded characters:")
-print(data[:100])
