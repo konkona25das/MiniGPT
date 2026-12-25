@@ -34,3 +34,36 @@ val_data = data[split:]
 
 print("Training data size:", len(train_data))
 print("Validation data size:", len(val_data))
+
+# Hyperparameters
+batch_size = 4
+block_size = 8
+
+# Generate a batch of data
+def get_batch(split):
+
+    # Select training or validation data
+    data = train_data if split == 'train' else val_data
+
+    # Random starting positions
+    ix = torch.randint(len(data) - block_size, (batch_size,))
+
+    # Input sequences
+    x = torch.stack([data[i:i+block_size] for i in ix])
+
+    # Target sequences (one character ahead)
+    y = torch.stack([data[i+1:i+block_size+1] for i in ix])
+
+    return x, y
+
+# Test the batch loader
+xb, yb = get_batch('train')
+
+print("Input shape:", xb.shape)
+print("Target shape:", yb.shape)
+
+print("Input batch:")
+print(xb)
+
+print("Target batch:")
+print(yb)
