@@ -67,3 +67,39 @@ print(xb)
 
 print("Target batch:")
 print(yb)
+
+
+import torch.nn as nn
+import torch.nn.functional as F
+
+# Bigram Language Model
+class BigramLanguageModel(nn.Module):
+
+    def __init__(self):
+        super().__init__()
+
+        # Each token directly reads logits for the next token
+        self.token_embedding_table = nn.Embedding(vocab_size, vocab_size)
+
+    def forward(self, idx, targets=None):
+
+        # Get logits for each token
+        logits = self.token_embedding_table(idx)
+
+        loss = None
+
+        if targets is not None:
+            B, T, C = logits.shape
+            logits = logits.view(B*T, C)
+            targets = targets.view(B*T)
+
+            loss = F.cross_entropy(logits, targets)
+
+        return logits, loss
+
+model = BigramLanguageModel()
+
+logits, loss = model(xb, yb)
+
+print("Logits shape:", logits.shape)
+print("Loss:", loss)
