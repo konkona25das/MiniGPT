@@ -35,7 +35,17 @@ val_data = data[split:]
 print("Training data size:", len(train_data))
 print("Validation data size:", len(val_data))
 
-# Hyperparameters
+
+# Model hyperparameters
+max_iters = 5000
+eval_interval = 500
+learning_rate = 3e-4
+eval_iters = 100
+n_layer = 4
+n_head = 4
+n_embd = 32
+head_size = 16
+dropout = 0.2
 batch_size = 4
 block_size = 8
 
@@ -55,6 +65,24 @@ def get_batch(split):
     y = torch.stack([data[i+1:i+block_size+1] for i in ix])
 
     return x, y
+
+@torch.no_grad()
+def estimate_loss():
+    out = {}
+    model.eval()
+
+    for split in ['train', 'val']:
+        losses = torch.zeros(eval_iters)
+
+        for k in range(eval_iters):
+            X, Y = get_batch(split)
+            logits, loss = model(X, Y)
+            losses[k] = loss.item()
+
+        out[split] = losses.mean().item()
+
+    model.train()
+    return out
 
 # Test the batch loader
 xb, yb = get_batch('train')
@@ -97,9 +125,215 @@ class BigramLanguageModel(nn.Module):
 
         return logits, loss
 
+    def generate(self, idx, max_new_tokens):
+
+        for _ in range(max_new_tokens):
+
+            # Get predictions
+            logits, loss = self(idx)
+
+            # Get predictions for the last character
+            logits = logits[:, -1, :]
+
+            # Convert scores into probabilities
+            probs = F.softmax(logits, dim=-1)
+
+            # Sample the next character
+            idx_next = torch.multinomial(probs, num_samples=1)
+
+            # Append the new character
+            idx = torch.cat((idx, idx_next), dim=1)
+
+        return idx
+
+class Head(nn.Module):
+
+    def __init__(self, head_size):
+        super().__init__()
+
+        self.key = nn.Linear(n_embd, head_size, bias=False)
+        self.query = nn.Linear(n_embd, head_size, bias=False)
+        self.value = nn.Linear(n_embd, head_size, bias=False)
+
+        self.register_buffer(
+            'tril',
+            torch.tril(torch.ones(block_size, block_size))
+        )
+
+        self.dropout = nn.Dropout(dropout)
+
+    def forward(self, x):
+
+        B, T, C = x.shape
+
+        k = self.key(x)
+        q = self.query(x)
+
+        wei = q @ k.transpose(-2, -1)
+        wei = wei * (k.shape[-1] ** -0.5)
+
+        wei = wei.masked_fill(
+            self.tril[:T, :T] == 0,
+            float('-inf')
+        )
+
+        wei = F.softmax(wei, dim=-1)
+        wei = self.dropout(wei)
+
+        v = self.value(x)
+
+        out = wei @ v
+
+        return out
+
+class MultiHeadAttention(nn.Module):
+    def __init__(self, num_heads, head_size):
+        super().__init__()
+        self.heads = nn.ModuleList(
+            [Head(head_size) for _ in range(num_heads)]
+        )
+        self.proj = nn.Linear(num_heads * head_size, n_embd)
+        self.dropout = nn.Dropout(dropout)
+
+    def forward(self, x):
+        out = torch.cat([h(x) for h in self.heads], dim=-1)
+        out = self.dropout(self.proj(out))
+        return out
+
+class FeedForward(nn.Module):
+    def __init__(self, n_embd):
+        super().__init__()
+        self.net = nn.Sequential(
+            nn.Linear(n_embd, 4 * n_embd),
+            nn.ReLU(),
+            nn.Linear(4 * n_embd, n_embd),
+            nn.Dropout(dropout),
+        )
+
+    def forward(self, x):
+        return self.net(x)
+
+class Block(nn.Module):
+    def __init__(self, n_embd, n_head):
+        super().__init__()
+        head_size = n_embd // n_head
+
+        self.sa = MultiHeadAttention(n_head, head_size)
+        self.ffwd = FeedForward(n_embd)
+
+        self.ln1 = nn.LayerNorm(n_embd)
+        self.ln2 = nn.LayerNorm(n_embd)
+
+    def forward(self, x):
+        x = x + self.sa(self.ln1(x))
+        x = x + self.ffwd(self.ln2(x))
+        return x
+
+class GPTLanguageModel(nn.Module):
+    def __init__(self):
+        super().__init__()
+
+        self.token_embedding_table = nn.Embedding(vocab_size, n_embd)
+        self.position_embedding_table = nn.Embedding(block_size, n_embd)
+
+        self.blocks = nn.Sequential(
+            *[Block(n_embd, n_head=n_head) for _ in range(n_layer)]
+        )
+
+        self.ln_f = nn.LayerNorm(n_embd)
+        self.lm_head = nn.Linear(n_embd, vocab_size)
+
+    def forward(self, idx, targets=None):
+        B, T = idx.shape
+
+        tok_emb = self.token_embedding_table(idx)
+        pos_emb = self.position_embedding_table(
+            torch.arange(T, device=idx.device)
+        )
+
+        x = tok_emb + pos_emb
+        x = self.blocks(x)
+        x = self.ln_f(x)
+        logits = self.lm_head(x)
+
+        loss = None
+        if targets is not None:
+            B, T, C = logits.shape
+            logits = logits.view(B * T, C)
+            targets = targets.view(B * T)
+            loss = F.cross_entropy(logits, targets)
+
+        return logits, loss
+
+    def generate(self, idx, max_new_tokens):
+        for _ in range(max_new_tokens):
+            idx_cond = idx[:, -block_size:]
+            logits, loss = self(idx_cond)
+
+            logits = logits[:, -1, :]
+            probs = F.softmax(logits, dim=-1)
+
+            idx_next = torch.multinomial(probs, num_samples=1)
+            idx = torch.cat((idx, idx_next), dim=1)
+
+        return idx
+
 model = BigramLanguageModel()
 
-logits, loss = model(xb, yb)
+# Create optimizer
+optimizer = torch.optim.AdamW(model.parameters(), lr=0.001)
+
+
+model = GPTLanguageModel()
+
+optimizer = torch.optim.AdamW(
+    model.parameters(),
+    lr=learning_rate
+)
+
+for iter in range(max_iters):
+
+    if iter % eval_interval == 0:
+        losses = estimate_loss()
+        print(
+            f"step {iter}: "
+            f"train loss {losses['train']:.4f}, "
+            f"val loss {losses['val']:.4f}"
+        )
+
+    xb, yb = get_batch('train')
+
+    logits, loss = model(xb, yb)
+
+    optimizer.zero_grad(set_to_none=True)
+    loss.backward()
+    optimizer.step()
+
+# Generate text
+context = torch.zeros((1, 1), dtype=torch.long)
+
+generated = model.generate(context, max_new_tokens=300)
+
+print(decode(generated[0].tolist()))
 
 print("Logits shape:", logits.shape)
 print("Loss:", loss)
+
+# Test self-attention head
+
+# Create sample token embeddings
+x = torch.randn(batch_size, block_size, n_embd)
+
+# Create one attention head
+head = Head(head_size)
+
+# Pass embeddings through attention
+out = head(x)
+
+model = GPTLanguageModel()
+
+xb, yb = get_batch('train')
+logits, loss = model(xb, yb)
+
+print("Logits shape:", logits.shape)
+print("Loss:", loss.item())
