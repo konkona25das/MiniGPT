@@ -47,7 +47,9 @@ n_embd = 32
 head_size = 16
 dropout = 0.2
 batch_size = 4
-block_size = 8
+block_size = 64
+
+TRAIN_MODEL = False
 
 # Generate a batch of data
 def get_batch(split):
@@ -281,15 +283,45 @@ class GPTLanguageModel(nn.Module):
 model = BigramLanguageModel()
 
 # Create optimizer
-optimizer = torch.optim.AdamW(model.parameters(), lr=0.001)
+if TRAIN_MODEL:
+    model = GPTLanguageModel()
 
+    optimizer = torch.optim.AdamW(
+        model.parameters(),
+        lr=learning_rate
+    )
 
-model = GPTLanguageModel()
+    # Keep your existing training loop here.
+
+    # Keep your torch.save(...) code here.
+
+context = torch.tensor(
+    [encode("First Citizen:")],
+    dtype=torch.long
+)
+
+generated = model.generate(context, max_new_tokens=500)
+
+print(decode(generated[0].tolist()))
 
 optimizer = torch.optim.AdamW(
     model.parameters(),
     lr=learning_rate
 )
+
+torch.save({
+    'model_state_dict': model.state_dict(),
+    'optimizer_state_dict': optimizer.state_dict(),
+    'vocab_size': vocab_size,
+    'block_size': block_size,
+    'n_embd': n_embd,
+    'n_head': n_head,
+    'n_layer': n_layer,
+    'stoi': stoi,
+    'itos': itos
+}, 'mini_gpt_checkpoint.pth')
+
+print("GPT model saved successfully!")
 
 for iter in range(max_iters):
 
@@ -310,15 +342,29 @@ for iter in range(max_iters):
     optimizer.step()
 
 # Generate text
-context = torch.zeros((1, 1), dtype=torch.long)
+checkpoint = torch.load(
+    'mini_gpt_checkpoint.pth',
+    map_location='cpu',
+    weights_only=False
+)
 
-generated = model.generate(context, max_new_tokens=300)
+loaded_model = GPTLanguageModel()
+loaded_model.load_state_dict(checkpoint['model_state_dict'])
+loaded_model.eval()
+
+print("GPT checkpoint loaded successfully!")
+
+context = torch.tensor(
+    [encode("First Citizen:")],
+    dtype=torch.long
+)
+
+generated = loaded_model.generate(
+    context,
+    max_new_tokens=500
+)
 
 print(decode(generated[0].tolist()))
-
-print("Logits shape:", logits.shape)
-print("Loss:", loss)
-
 # Test self-attention head
 
 # Create sample token embeddings
